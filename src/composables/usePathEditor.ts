@@ -1,4 +1,4 @@
-import { reactive, ref } from 'vue'
+import { reactive, ref, toRaw } from 'vue'
 import type { Ref } from 'vue'
 import type {
   EditorLearningPath,
@@ -8,10 +8,8 @@ import type {
 import { createLocalId } from '../utils/ids'
 
 function clonePath(path: EditorLearningPath): EditorLearningPath {
-  if (typeof structuredClone === 'function') {
-    return structuredClone(path)
-  }
-  return JSON.parse(JSON.stringify(path)) as EditorLearningPath
+  const source = toRaw(path)
+  return JSON.parse(JSON.stringify(source)) as EditorLearningPath
 }
 
 function ensureOrdering(path: EditorLearningPath) {
