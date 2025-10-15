@@ -8,9 +8,12 @@ import type {
   RemoteLearningPathStepBlock
 } from '../types'
 
+const STEP_ID_PREFIX = 'local-step-'
+const BLOCK_ID_PREFIX = 'local-block-'
+
 function stepBlockFromRemote(block: RemoteLearningPathStepBlock): EditorLearningPathStepBlock {
   return {
-    id: block.id.toString(),
+    id: `${BLOCK_ID_PREFIX}${block.id}`,
     remoteId: block.id,
     order: block.order,
     blockType: block.block_type,
@@ -22,7 +25,7 @@ function stepBlockFromRemote(block: RemoteLearningPathStepBlock): EditorLearning
 
 function stepFromRemote(step: RemoteLearningPathStep): EditorLearningPathStep {
   return {
-    id: step.id.toString(),
+    id: `${STEP_ID_PREFIX}${step.id}`,
     remoteId: step.id,
     title: step.title,
     order: step.order,
@@ -72,7 +75,7 @@ type RemoteLearningPathInput = {
   title: string
   description: string
   is_public: boolean
-  steps: RemoteStepInput[]
+  steps?: RemoteStepInput[]
 }
 
 function serialiseBlock(block: EditorLearningPathStepBlock): RemoteStepBlockInput {
@@ -103,14 +106,9 @@ function serialiseStep(step: EditorLearningPathStep): RemoteStepInput {
   }
 }
 
-function buildRemotePayload(path: EditorLearningPath): RemoteLearningPathInput {
+function buildStepsPayload(path: EditorLearningPath) {
   ensureStepOrder(path.steps)
-  return {
-    title: path.title,
-    description: path.description,
-    is_public: path.isPublic,
-    steps: path.steps.map(serialiseStep)
-  }
+  return path.steps.map(serialiseStep)
 }
 
 export async function fetchPaths(): Promise<EditorLearningPath[]> {
@@ -140,8 +138,7 @@ export async function createPath(options: CreatePathOptions = {}): Promise<Edito
   const payload: RemoteLearningPathInput = {
     title: options.title ?? 'Untitled path',
     description: options.description ?? '',
-    is_public: options.isPublic ?? false,
-    steps: []
+    is_public: options.isPublic ?? false
   }
 
   const created = await apiRequest<RemoteLearningPath>({
@@ -156,7 +153,13 @@ export async function updatePath(path: EditorLearningPath): Promise<EditorLearni
   if (!path.remoteId) {
     throw new Error('Cannot update path without a remote id.')
   }
-  const payload = buildRemotePayload(path)
+  const payload: RemoteLearningPathInput = {
+    title: path.title,
+    description: path.description,
+    is_public: path.isPublic,
+    steps: buildStepsPayload(path)
+  }
+
   const updated = await apiRequest<RemoteLearningPath>({
     path: `/learning-paths/${path.remoteId}/`,
     method: 'PUT',

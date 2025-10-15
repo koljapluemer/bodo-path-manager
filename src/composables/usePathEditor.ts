@@ -7,6 +7,9 @@ import type {
 } from '../types'
 import { createLocalId } from '../utils/ids'
 
+const STEP_PREFIX = 'editor-step-'
+const BLOCK_PREFIX = 'editor-block-'
+
 function clonePath(path: EditorLearningPath): EditorLearningPath {
   const source = toRaw(path)
   return JSON.parse(JSON.stringify(source)) as EditorLearningPath
@@ -23,7 +26,7 @@ function ensureOrdering(path: EditorLearningPath) {
 
 function createDefaultBlock(type: 'text' | 'image'): EditorLearningPathStepBlock {
   return {
-    id: createLocalId(),
+    id: `${BLOCK_PREFIX}${createLocalId()}`,
     remoteId: null,
     order: 1,
     blockType: type,
@@ -36,7 +39,7 @@ function createDefaultBlock(type: 'text' | 'image'): EditorLearningPathStepBlock
 
 function createDefaultStep(index: number): EditorLearningPathStep {
   return {
-    id: createLocalId(),
+    id: `${STEP_PREFIX}${createLocalId()}`,
     remoteId: null,
     title: `Step ${index + 1}`,
     order: index + 1,

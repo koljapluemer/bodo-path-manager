@@ -153,10 +153,82 @@ Authenticated. Works for:
 ### Create Path `POST /api/learning-paths/`
 Requires authentication and either `can_create_learning_paths` or `can_manage_all_learning_paths`.
 
-The request body mirrors the serializer (currently `title`, `description`, `is_public`). `owner` is ignored by the API; it is automatically set to the authenticated user’s profile.
+- `owner` is ignored by the API; it is automatically set to the authenticated user’s profile.
+- Nested steps/blocks can be created in a single request:
+
+```jsonc
+{
+  "title": "Data Science",
+  "description": "Draft curriculum",
+  "is_public": false,
+  "steps": [
+    {
+      "title": "Introduction",
+      "order": 1,
+      "blocks": [
+        {
+          "order": 1,
+          "block_type": "text",
+          "text": "Welcome to the path!"
+        }
+      ]
+    }
+  ]
+}
+```
+
+`order` defaults to payload position when omitted. Steps/blocks omitted from the payload are not created.
 
 ### Update Path `PUT/PATCH /api/learning-paths/{id}/`
 Requires ownership of the target path or the global manage flag. Returns the full learning path representation.
+
+- Including a `steps` array performs nested syncing:
+  - Records with `id` are updated.
+  - Records without `id` are created.
+  - Records missing from the payload are deleted.
+  - Duplicate `order` values raise `400`.
+- Omitting the `steps` field leaves the existing structure unchanged (ideal for metadata-only edits).
+- Sending `"steps": []` deletes all steps (and their blocks).
+
+### Nested Payload Contract (Read This)
+
+**Creating new steps**
+
+- `id`: omit the key (preferred) or send `null`. Any non-null value must reference an existing step in the same learning path, otherwise the API raises `400`.
+- `title`: optional, defaults to `""`. Provide meaningful titles for the editor UI.
+- `order`: optional. When missing, the backend uses the payload index (`index + 1`). Duplicate orders trigger `400`.
+- `blocks`: optional. Omit or pass an empty list to create a step with no blocks.
+
+**Creating new blocks**
+
+- `id`: omit (preferred) or send `null`. Non-null must match an existing block on the same step.
+- `order`: optional; defaults to payload index. Duplicate orders per step raise `400`.
+- `block_type`: required for new blocks. Allowed values: `"text"`, `"image"`.
+- `text`: required (non-empty string) when `block_type == "text"`. Ignored for image blocks.
+- `image`: required (non-null file/URL) when `block_type == "image"`. Ignored for text blocks. When updating, you must supply a value if you want to change the image; omitting it keeps the current asset.
+- `caption`: optional for both block types. Empty string is allowed.
+
+**ID handling**
+
+- Server-generated IDs are returned in the response. The backend does **not** accept transient or client-generated IDs.
+- For updates, include the actual database `id` to modify a record. Omitting an existing step/block removes it when the request succeeds.
+
+**Responses**
+
+- Successful create/update returns the read serializer, including `id`, timestamps, steps, and blocks so the editor can refresh its state.
+- No silent drops: if any nested record fails validation, the entire request is rejected with `400` and an error payload describing the problem (standard DRF error shape).
+
+**Additional metadata**
+
+- Do **not** send `owner`, timestamps, or version fields; they are read-only.
+- There is no server-driven version counter. Clients must reconcile via the returned payload.
+
+**Validation notes**
+
+- Text blocks require non-empty `text`; empty strings trigger `400`.
+- Image blocks require an `image`; omitting it while creating/updating results in `400`.
+- Duplicate `order` values within the same step list or block list trigger `400`.
+- Steps/blocks missing from the payload after a successful request are permanently deleted, so always send the full set you wish to keep.
 
 ### Delete Path `DELETE /api/learning-paths/{id}/`
 Same permission rules as update. Returns `204 No Content` on success.

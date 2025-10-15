@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Loader2,
@@ -9,15 +9,25 @@ import {
   Trash2
 } from 'lucide-vue-next'
 import AuthenticatedLayout from '../layouts/AuthenticatedLayout.vue'
-import { useAuthStore, usePathsStore } from '../stores'
+import { useAuthStore } from '../stores'
+import {
+  createPath as createPathService,
+  deletePath as deletePathService,
+  fetchPaths
+} from '../services/learning-path-service'
+import type { EditorLearningPath } from '../types'
 
 const router = useRouter()
-const pathsStore = usePathsStore()
 const authStore = useAuthStore()
 
-const paths = computed(() => pathsStore.sortedPaths)
-const loading = computed(() => pathsStore.loading)
-const syncing = computed(() => pathsStore.syncing)
+const items = ref<EditorLearningPath[]>([])
+const loading = ref(false)
+const syncing = ref(false)
+const error = ref<string | null>(null)
+
+const paths = computed(() =>
+  [...items.value].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+)
 const canCreate = computed(() => authStore.canCreatePaths)
 const canEdit = computed(() => authStore.canEditPaths)
 
@@ -28,6 +38,35 @@ const formatter = new Intl.DateTimeFormat(undefined, {
 
 let bootstrapped = false
 
+function filterByOwnership(all: EditorLearningPath[]) {
+  if (authStore.canManageAllPaths) {
+    return all
+  }
+  const profileId = authStore.profileId
+  if (profileId == null) {
+    return []
+  }
+  return all.filter((path) => path.ownerId === profileId)
+}
+
+async function loadPaths() {
+  if (!authStore.isAuthenticated) {
+    items.value = []
+    return
+  }
+  loading.value = true
+  try {
+    const remote = await fetchPaths()
+    items.value = filterByOwnership(remote)
+    error.value = null
+  } catch (fetchError) {
+    console.error('Failed to load paths', fetchError)
+    error.value = 'Unable to load paths right now.'
+  } finally {
+    loading.value = false
+  }
+}
+
 watch(
   () => authStore.profileId,
   async (value) => {
@@ -36,11 +75,10 @@ watch(
     }
     if (!bootstrapped) {
       bootstrapped = true
-      await pathsStore.load()
-      await pathsStore.sync()
+      await loadPaths()
       return
     }
-    await pathsStore.load()
+    await loadPaths()
   },
   { immediate: true }
 )
@@ -51,10 +89,15 @@ async function handleCreate() {
     return
   }
   try {
-    const id = await pathsStore.createNewPath()
-    router.push({ name: 'path-editor', params: { id } })
+    const created = await createPathService()
+    if (!authStore.canManageAllPaths && created.ownerId !== authStore.profileId) {
+      throw new Error('Backend did not assign ownership to the current user.')
+    }
+    items.value = [created, ...items.value]
+    router.push({ name: 'path-editor', params: { id: created.id } })
   } catch (error) {
     console.error('Unable to create path', error)
+    window.alert('Unable to create a learning path right now.')
   }
 }
 
@@ -66,7 +109,12 @@ async function handleDelete(id: string) {
   const confirmed = window.confirm('Delete this learning path?')
   if (!confirmed) return
   try {
-    await pathsStore.remove(id)
+    const current = items.value.find((path) => path.id === id)
+    if (!current?.remoteId) {
+      return
+    }
+    await deletePathService(current.remoteId)
+    items.value = items.value.filter((path) => path.id !== id)
   } catch (error) {
     console.error('Unable to delete path', error)
     window.alert('Unable to delete this path right now.')
@@ -74,7 +122,12 @@ async function handleDelete(id: string) {
 }
 
 async function handleSync() {
-  await pathsStore.sync()
+  syncing.value = true
+  try {
+    await loadPaths()
+  } finally {
+    syncing.value = false
+  }
 }
 </script>
 
@@ -114,8 +167,8 @@ async function handleSync() {
         </p>
       </header>
 
-      <div v-if="pathsStore.error" class="alert alert-error">
-        {{ pathsStore.error }}
+      <div v-if="error" class="alert alert-error">
+        {{ error }}
       </div>
 
       <div v-if="loading" class="grid gap-4 md:grid-cols-2">

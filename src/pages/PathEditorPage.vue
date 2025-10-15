@@ -1,31 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  ArrowLeft,
-  Loader2,
-  Plus,
-  RefreshCw,
-  Save
-} from 'lucide-vue-next'
+import { ArrowLeft, Loader2, Plus, Save } from 'lucide-vue-next'
 import AuthenticatedLayout from '../layouts/AuthenticatedLayout.vue'
 import StepEditorCard from '../components/path/StepEditorCard.vue'
-import { useAuthStore, usePathsStore } from '../stores'
+import { useAuthStore } from '../stores'
 import { usePathEditor, type PathEditorHandle } from '../composables/usePathEditor'
+import { fetchPathById, updatePath as updatePathService } from '../services/learning-path-service'
+import type { EditorLearningPath } from '../types'
 
 const route = useRoute()
 const router = useRouter()
 const pathId = route.params.id as string
 
-const pathsStore = usePathsStore()
 const authStore = useAuthStore()
 
 const editorRef = shallowRef<PathEditorHandle | null>(null)
 const loading = ref(true)
 const saving = ref(false)
 const error = ref<string | null>(null)
-
-const syncing = computed(() => pathsStore.syncing)
 const draft = computed(() => editorRef.value?.draft ?? null)
 const dirty = computed<boolean>(() => {
   const handle = editorRef.value
@@ -46,14 +39,11 @@ async function hydrate() {
     error.value = 'Missing teacher profile. Please sign in again.'
     return
   }
-  await pathsStore.load()
-  let path = pathsStore.findById(pathId)
-  if (!path) {
-    try {
-      path = await pathsStore.fetchById(pathId)
-    } catch (fetchError) {
-      console.error('Unable to fetch path', fetchError)
-    }
+  let path: EditorLearningPath | null = null
+  try {
+    path = await fetchPathById(pathId)
+  } catch (fetchError) {
+    console.error('Unable to fetch path', fetchError)
   }
   if (!path) {
     error.value = 'Learning path not found.'
@@ -74,27 +64,56 @@ async function handleSave() {
     return
   }
   if (!editorRef.value || !draft.value) return
+  if (import.meta.env.DEV) {
+    console.warn('[path-editor] save attempt', {
+      pathId,
+      draft: draft.value
+    })
+  }
+  const invalidBlock = draft.value.steps
+    .flatMap((step) => step.blocks.map((block) => ({ step, block })))
+    .find(({ block }) => {
+      if (block.blockType === 'text') {
+        return !block.text || block.text.trim().length === 0
+      }
+      if (block.blockType === 'image') {
+        return !block.image || block.image.trim().length === 0
+      }
+      return false
+    })
+
+  if (invalidBlock) {
+    error.value =
+      invalidBlock.block.blockType === 'text'
+        ? 'Text blocks must contain text before saving.'
+        : 'Image blocks require an image URL before saving.'
+    return
+  }
   saving.value = true
   try {
-    await pathsStore.save(draft.value)
-    const updated = pathsStore.findById(pathId)
-    if (updated) {
-      editorRef.value.reset(updated)
+    await updatePathService(draft.value)
+    const refreshed = await fetchPathById(pathId)
+    if (import.meta.env.DEV) {
+      console.warn('[path-editor] refreshed path', {
+        pathId,
+        refreshed
+      })
     }
+    editorRef.value.reset(refreshed)
     error.value = null
   } catch (saveError) {
-    console.error('Failed to save learning path', saveError)
-    error.value = 'Unable to save changes right now.'
+    const status = (saveError as { status?: number }).status
+    const payload = (saveError as { payload?: unknown }).payload
+    console.error('Failed to save learning path', saveError, payload)
+    if (payload && typeof payload === 'object') {
+      error.value = JSON.stringify(payload)
+    } else if (status === 400) {
+      error.value = 'Server rejected the update. Please check required fields.'
+    } else {
+      error.value = 'Unable to save changes right now.'
+    }
   } finally {
     saving.value = false
-  }
-}
-
-async function handleSync() {
-  await pathsStore.sync()
-  const updated = pathsStore.findById(pathId)
-  if (updated && editorRef.value) {
-    editorRef.value.reset(updated)
   }
 }
 
@@ -133,16 +152,6 @@ function addStep() {
           </div>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="btn btn-outline"
-            :disabled="syncing"
-            @click="handleSync"
-          >
-            <Loader2 v-if="syncing" class="size-4 animate-spin" />
-            <RefreshCw v-else class="size-4" />
-            Sync
-          </button>
           <button
             type="button"
             class="btn btn-primary"
