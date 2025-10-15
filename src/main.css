@@ -1,0 +1,14 @@
+@import 'tailwindcss';
+@plugin 'daisyui';
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-base-200 text-base-content min-h-screen;
+}
+
+#app {
+  @apply min-h-screen;
+}
