@@ -13,6 +13,7 @@ const props = defineProps<{
   step: EditorLearningPathStep
   index: number
   totalSteps: number
+  disabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +29,49 @@ const emit = defineEmits<{
 
 const isFirst = computed(() => props.index === 0)
 const isLast = computed(() => props.index === props.totalSteps - 1)
+const isDisabled = computed(() => props.disabled ?? false)
+
+function emitDirty() {
+  if (!isDisabled.value) {
+    emit('dirty')
+  }
+}
+
+function move(direction: 'up' | 'down') {
+  if (!isDisabled.value) {
+    emit('move', direction)
+  }
+}
+
+function removeStep() {
+  if (!isDisabled.value) {
+    emit('remove')
+  }
+}
+
+function addBlock(type: 'text' | 'image') {
+  if (!isDisabled.value) {
+    emit('add-block', type)
+  }
+}
+
+function removeBlock(blockId: string) {
+  if (!isDisabled.value) {
+    emit('remove-block', blockId)
+  }
+}
+
+function moveBlock(payload: { blockId: string; direction: 'up' | 'down' }) {
+  if (!isDisabled.value) {
+    emit('move-block', payload)
+  }
+}
+
+function changeBlockType(payload: { blockId: string; type: 'text' | 'image' }) {
+  if (!isDisabled.value) {
+    emit('change-block-type', payload)
+  }
+}
 </script>
 
 <template>
@@ -40,8 +84,9 @@ const isLast = computed(() => props.index === props.totalSteps - 1)
             v-model="step.title"
             type="text"
             class="input input-bordered w-full"
+            :disabled="isDisabled"
             placeholder="Give this step a clear title"
-            @input="emit('dirty')"
+            @input="emitDirty"
           />
           <p class="text-xs text-base-content/60">
             Order #{{ step.order }} · {{ step.blocks.length }} blocks
@@ -51,16 +96,16 @@ const isLast = computed(() => props.index === props.totalSteps - 1)
           <button
             type="button"
             class="btn btn-ghost btn-xs"
-            :disabled="isFirst"
-            @click="emit('move', 'up')"
+            :disabled="isDisabled || isFirst"
+            @click="move('up')"
           >
             <ChevronUp class="size-4" />
           </button>
           <button
             type="button"
             class="btn btn-ghost btn-xs"
-            :disabled="isLast"
-            @click="emit('move', 'down')"
+            :disabled="isDisabled || isLast"
+            @click="move('down')"
           >
             <ChevronDown class="size-4" />
           </button>
@@ -68,7 +113,8 @@ const isLast = computed(() => props.index === props.totalSteps - 1)
             v-if="totalSteps > 1"
             type="button"
             class="btn btn-ghost btn-xs text-error"
-            @click="emit('remove')"
+            :disabled="isDisabled"
+            @click="removeStep"
           >
             <Trash2 class="size-4" />
           </button>
@@ -89,17 +135,19 @@ const isLast = computed(() => props.index === props.totalSteps - 1)
             :block="block"
             :index="blockIndex"
             :total-blocks="step.blocks.length"
-            @dirty="emit('dirty')"
-            @move="(direction) => emit('move-block', { blockId: block.id, direction })"
-            @remove="emit('remove-block', block.id)"
-            @change-type="(type) => emit('change-block-type', { blockId: block.id, type })"
+            :disabled="isDisabled"
+            @dirty="emitDirty"
+            @move="(direction) => moveBlock({ blockId: block.id, direction })"
+            @remove="removeBlock(block.id)"
+            @change-type="(type) => changeBlockType({ blockId: block.id, type })"
           />
         </div>
         <div class="flex flex-wrap gap-2">
           <button
             type="button"
             class="btn btn-outline btn-sm"
-            @click="emit('add-block', 'text')"
+            :disabled="isDisabled"
+            @click="addBlock('text')"
           >
             <PlusCircle class="size-4" />
             Text block
@@ -107,7 +155,8 @@ const isLast = computed(() => props.index === props.totalSteps - 1)
           <button
             type="button"
             class="btn btn-outline btn-sm"
-            @click="emit('add-block', 'image')"
+            :disabled="isDisabled"
+            @click="addBlock('image')"
           >
             <PlusCircle class="size-4" />
             Image block

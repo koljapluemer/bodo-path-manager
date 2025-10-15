@@ -23,6 +23,7 @@ export interface RemoteLearningPath {
   title: string
   description: string
   is_public: boolean
+  owner: number | null
   steps: RemoteLearningPathStep[]
   created_at: string
   updated_at: string
@@ -51,11 +52,10 @@ export interface EditorLearningPathStep {
 export interface EditorLearningPath {
   id: string
   remoteId: number | null
-  ownerId: number
+  ownerId: number | null
   title: string
   description: string
   isPublic: boolean
   steps: EditorLearningPathStep[]
-  pendingSync?: boolean
   updatedAt: string
 }

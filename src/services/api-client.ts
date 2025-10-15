@@ -1,10 +1,10 @@
 import { API_BASE_URL, AUTH_STORAGE_KEY } from '../config'
-import { AuthTokens } from '../types'
+import type { AuthTokens } from '../types'
 import { loadFromStorage, removeFromStorage, saveToStorage } from '../utils/storage'
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
-interface ApiRequestOptions extends RequestInit {
+interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
   path: string
   method?: HttpMethod
   body?: unknown
@@ -32,7 +32,8 @@ export function getTokens() {
 
 export function setTokens(next: AuthTokens | null) {
   tokens = next
-  if (next) {
+  const shouldPersist = Boolean(next && (next.access || next.refresh))
+  if (shouldPersist && next) {
     saveToStorage(AUTH_STORAGE_KEY, next)
   } else {
     removeFromStorage(AUTH_STORAGE_KEY)
@@ -57,8 +58,8 @@ async function refreshAccessToken() {
         }
         const payload = (await response.json()) as Pick<AuthTokens, 'access'>
         const merged: AuthTokens = {
-          refresh: tokens?.refresh ?? '',
-          access: payload.access
+          refresh: tokens?.refresh ?? null,
+          access: payload.access ?? null
         }
         setTokens(merged)
         return merged
@@ -83,10 +84,21 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return (await response.text()) as unknown as T
 }
 
+function resolveBody(data: unknown): BodyInit | undefined {
+  if (data instanceof FormData) {
+    return data
+  }
+  if (data !== undefined && data !== null) {
+    return JSON.stringify(data)
+  }
+  return undefined
+}
+
 export async function apiRequest<T>(options: ApiRequestOptions) {
   const { path, method = 'GET', body, headers, skipAuth, ...rest } = options
   const fetchHeaders = new Headers(headers)
-  if (body !== undefined && body !== null && !(body instanceof FormData)) {
+  const isJsonPayload = body !== undefined && body !== null && !(body instanceof FormData)
+  if (isJsonPayload) {
     fetchHeaders.set('Content-Type', 'application/json')
   }
   if (!skipAuth && tokens?.access) {
@@ -95,12 +107,7 @@ export async function apiRequest<T>(options: ApiRequestOptions) {
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method,
-    body:
-      body instanceof FormData
-        ? body
-        : body !== undefined && body !== null
-          ? JSON.stringify(body)
-          : undefined,
+    body: resolveBody(body),
     headers: fetchHeaders,
     ...rest
   })
@@ -111,12 +118,7 @@ export async function apiRequest<T>(options: ApiRequestOptions) {
       fetchHeaders.set('Authorization', `Bearer ${tokens.access}`)
       const retry = await fetch(`${API_BASE_URL}${path}`, {
         method,
-        body:
-          body instanceof FormData
-            ? body
-            : body !== undefined && body !== null
-              ? JSON.stringify(body)
-              : undefined,
+        body: resolveBody(body),
         headers: fetchHeaders,
         ...rest
       })

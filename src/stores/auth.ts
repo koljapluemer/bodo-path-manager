@@ -1,113 +1,133 @@
 import { defineStore } from 'pinia'
-import type { AuthCredentials, AuthTokens, UserProfile } from '../types'
+import type { AuthCredentials, AuthTokens, AuthUser } from '../types'
 import {
-  getProfile,
-  loadProfile,
-  login as serviceLogin,
-  logout as serviceLogout,
-  onProfileChange
+  obtainToken,
+  refreshToken,
+  normalizeAuthUser,
+  createPlaceholderUser
 } from '../services/auth-service'
-import { getTokens, onTokensChange, setTokens as setTokenService } from '../services/api-client'
+import { loadFromStorage, removeFromStorage, saveToStorage } from '../utils/storage'
+import { USER_PROFILE_KEY } from '../config'
+import { getTokens, setTokens as applyTokens } from '../services/api-client'
 
 interface AuthState {
-  tokens: AuthTokens | null
-  profile: UserProfile | null
-  loading: boolean
+  user: AuthUser | null
+  tokens: AuthTokens
+  isRestoring: boolean
+  isProcessing: boolean
   error: string | null
-  ready: boolean
 }
 
-const unsubscribers: Array<() => void> = []
+const emptyTokens: AuthTokens = {
+  access: null,
+  refresh: null
+}
+
+let restorePromise: Promise<void> | null = null
 
 export const useAuthStore = defineStore('auth', {
   state: (): AuthState => ({
-    tokens: getTokens(),
-    profile: getProfile(),
-    loading: false,
-    error: null,
-    ready: false
+    user: null,
+    tokens: { ...emptyTokens },
+    isRestoring: true,
+    isProcessing: false,
+    error: null
   }),
   getters: {
     isAuthenticated(state) {
-      return Boolean(state.tokens?.access)
+      return Boolean(state.tokens.access)
     },
     displayName(state) {
-      return state.profile?.display_name ?? state.profile?.username ?? 'Teacher'
+      return state.user?.display_name ?? state.user?.username ?? 'Teacher'
+    },
+    canManageAllPaths(state) {
+      return Boolean(state.user?.can_manage_all_learning_paths)
+    },
+    canCreatePaths(state) {
+      return Boolean(
+        state.user?.can_manage_all_learning_paths || state.user?.can_create_learning_paths
+      )
+    },
+    canEditPaths(): boolean {
+      return this.canCreatePaths || this.canManageAllPaths
+    },
+    profileId(state) {
+      return state.user?.profile_id ?? null
     }
   },
   actions: {
-    init() {
-      if (this.ready) {
+    async restoreSession() {
+      if (restorePromise) {
+        return restorePromise
+      }
+      this.isRestoring = true
+      restorePromise = Promise.resolve().then(() => {
+        const storedTokens = getTokens()
+        this.tokens = storedTokens ?? { ...emptyTokens }
+        this.user = loadFromStorage<AuthUser>(USER_PROFILE_KEY)
+        this.error = null
+        this.isRestoring = false
+        restorePromise = null
+      })
+      return restorePromise
+    },
+    async login(payload: AuthCredentials) {
+      if (this.isProcessing) {
         return
       }
-      const unsubscribeTokens = onTokensChange((next) => {
-        this.tokens = next
-        if (next && !this.profile) {
-          this.ensureProfile()
-        }
-        if (!next) {
-          this.profile = null
-        }
-      })
-      const unsubscribeProfile = onProfileChange((next) => {
-        this.profile = next
-      })
-      unsubscribers.push(unsubscribeTokens, unsubscribeProfile)
-      this.ready = true
-      if (this.tokens && !this.profile) {
-        this.ensureProfile()
-      }
-    },
-    async login(credentials: AuthCredentials) {
-      this.loading = true
+      this.isProcessing = true
       this.error = null
       try {
-        await serviceLogin(credentials)
-        this.tokens = getTokens()
-        this.profile = getProfile()
-        if (!this.profile) {
-          await this.ensureProfile()
-          if (!this.profile) {
-            this.profile = {
-              id: 0,
-              username: credentials.username,
-              email: ''
-            }
-          }
+        const response = await obtainToken({
+          username: payload.username.trim(),
+          password: payload.password
+        })
+
+        const tokens: AuthTokens = {
+          access: response.access ?? null,
+          refresh: response.refresh ?? null
         }
+        this.tokens = tokens
+        applyTokens(tokens)
+
+        const fallback = this.user ?? createPlaceholderUser(payload.username.trim())
+        const user = normalizeAuthUser(response, fallback)
+        this.user = user
+        saveToStorage(USER_PROFILE_KEY, user)
       } catch (error) {
         console.error('Login failed', error)
+        this.tokens = { ...emptyTokens }
+        this.user = null
+        applyTokens(null)
+        removeFromStorage(USER_PROFILE_KEY)
         this.error =
           error instanceof Error ? error.message : 'Unable to sign in right now.'
-        setTokenService(null)
-        this.profile = null
         throw error
       } finally {
-        this.loading = false
+        this.isProcessing = false
       }
     },
-    async ensureProfile() {
-      try {
-        const profile = await loadProfile()
-        if (profile) {
-          this.profile = profile
-        }
-      } catch (error) {
-        console.warn('Unable to load profile', error)
-      }
+    async logout() {
+      applyTokens(null)
+      removeFromStorage(USER_PROFILE_KEY)
+      this.tokens = { ...emptyTokens }
+      this.user = null
+      this.error = null
     },
-    logout() {
-      serviceLogout()
-      this.tokens = null
-      this.profile = null
+    async refreshAccessToken() {
+      if (!this.tokens.refresh) {
+        throw new Error('Missing refresh token')
+      }
+      const updated = await refreshToken(this.tokens.refresh)
+      this.tokens = {
+        ...this.tokens,
+        access: updated.access ?? null
+      }
+      applyTokens(this.tokens)
+      return this.tokens.access
     },
     resetError() {
       this.error = null
     }
   }
 })
-
-export function disposeAuthStore() {
-  unsubscribers.forEach((fn) => fn())
-  unsubscribers.splice(0, unsubscribers.length)
-}

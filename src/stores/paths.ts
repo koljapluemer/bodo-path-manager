@@ -1,11 +1,10 @@
 import { defineStore } from 'pinia'
 import {
-  createEmptyPath,
-  deletePath as deletePathService,
-  docToEditor,
-  listLocalPaths,
-  savePath as savePathService,
-  syncPaths
+  fetchPaths,
+  fetchPathById,
+  createPath as createPathService,
+  updatePath as updatePathService,
+  deletePath as deletePathService
 } from '../services/learning-path-service'
 import type { EditorLearningPath } from '../types'
 import { useAuthStore } from './auth'
@@ -15,6 +14,16 @@ interface PathState {
   loading: boolean
   syncing: boolean
   error: string | null
+}
+
+function replacePath(items: EditorLearningPath[], next: EditorLearningPath) {
+  const index = items.findIndex((item) => item.id === next.id)
+  if (index === -1) {
+    return [next, ...items]
+  }
+  const copy = [...items]
+  copy.splice(index, 1, next)
+  return copy
 }
 
 export const usePathsStore = defineStore('paths', {
@@ -33,11 +42,13 @@ export const usePathsStore = defineStore('paths', {
   actions: {
     async load() {
       const auth = useAuthStore()
-      const ownerId = auth.profile?.id ?? 0
+      if (!auth.isAuthenticated) {
+        this.items = []
+        return
+      }
       this.loading = true
       try {
-        const docs = await listLocalPaths(ownerId)
-        this.items = docs.map(docToEditor)
+        this.items = await fetchPaths()
         this.error = null
       } catch (error) {
         console.error('Failed to load paths', error)
@@ -48,42 +59,59 @@ export const usePathsStore = defineStore('paths', {
     },
     async createNewPath() {
       const auth = useAuthStore()
-      const ownerId = auth.profile?.id ?? 0
-      const doc = createEmptyPath(ownerId)
-      await savePathService(doc)
-      await this.load()
-      return doc.id
+      if (!auth.canCreatePaths) {
+        throw new Error('You do not have permission to create learning paths.')
+      }
+      try {
+        const created = await createPathService()
+        this.items = [created, ...this.items]
+        return created.id
+      } catch (error) {
+        console.error('Unable to create path', error)
+        throw error
+      }
     },
     async save(path: EditorLearningPath) {
       const auth = useAuthStore()
-      const ownerId = auth.profile?.id ?? 0
-      await savePathService({
-        ...path,
-        ownerId,
-        pendingSync: true
-      })
-      await this.load()
+      if (!auth.canEditPaths) {
+        throw new Error('You do not have permission to update learning paths.')
+      }
+      try {
+        const updated = await updatePathService(path)
+        this.items = replacePath(this.items, updated)
+      } catch (error) {
+        console.error('Failed to save path', error)
+        throw error
+      }
     },
     async remove(pathId: string) {
+      const auth = useAuthStore()
+      if (!auth.canEditPaths) {
+        throw new Error('You do not have permission to delete learning paths.')
+      }
       const current = this.items.find((item) => item.id === pathId)
-      if (!current) {
+      if (!current?.remoteId) {
         return
       }
-      await deletePathService({
-        ...current,
-        pendingSync: false
-      })
-      await this.load()
+      await deletePathService(current.remoteId)
+      this.items = this.items.filter((item) => item.id !== pathId)
     },
     async sync() {
-      const auth = useAuthStore()
-      const ownerId = auth.profile?.id ?? 0
       this.syncing = true
       try {
-        await syncPaths(ownerId)
+        await this.load()
       } finally {
         this.syncing = false
-        await this.load()
+      }
+    },
+    async fetchById(id: string) {
+      try {
+        const remote = await fetchPathById(id)
+        this.items = replacePath(this.items, remote)
+        return remote
+      } catch (error) {
+        console.error('Unable to fetch path', error)
+        throw error
       }
     }
   }

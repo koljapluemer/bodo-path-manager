@@ -7,6 +7,7 @@ const props = defineProps<{
   block: EditorLearningPathStepBlock
   index: number
   totalBlocks: number
+  disabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -18,6 +19,32 @@ const emit = defineEmits<{
 
 const isFirst = computed(() => props.index === 0)
 const isLast = computed(() => props.index === props.totalBlocks - 1)
+const isDisabled = computed(() => props.disabled ?? false)
+
+function markDirty() {
+  if (!isDisabled.value) {
+    emit('dirty')
+  }
+}
+
+function move(direction: 'up' | 'down') {
+  if (!isDisabled.value) {
+    emit('move', direction)
+  }
+}
+
+function removeBlock() {
+  if (!isDisabled.value) {
+    emit('remove')
+  }
+}
+
+function changeType(type: 'text' | 'image') {
+  if (!isDisabled.value) {
+    emit('change-type', type)
+    emit('dirty')
+  }
+}
 </script>
 
 <template>
@@ -27,7 +54,8 @@ const isLast = computed(() => props.index === props.totalBlocks - 1)
         <select
           v-model="block.blockType"
           class="select select-bordered select-sm"
-          @change="() => { emit('change-type', block.blockType); emit('dirty') }"
+          :disabled="isDisabled"
+          @change="() => changeType(block.blockType)"
         >
           <option value="text">Text block</option>
           <option value="image">Image block</option>
@@ -38,20 +66,25 @@ const isLast = computed(() => props.index === props.totalBlocks - 1)
         <button
           type="button"
           class="btn btn-ghost btn-xs"
-          :disabled="isFirst"
-          @click="emit('move', 'up')"
+          :disabled="isDisabled || isFirst"
+          @click="move('up')"
         >
           <ChevronUp class="size-4" />
         </button>
         <button
           type="button"
           class="btn btn-ghost btn-xs"
-          :disabled="isLast"
-          @click="emit('move', 'down')"
+          :disabled="isDisabled || isLast"
+          @click="move('down')"
         >
           <ChevronDown class="size-4" />
         </button>
-        <button type="button" class="btn btn-ghost btn-xs text-error" @click="emit('remove')">
+        <button
+          type="button"
+          class="btn btn-ghost btn-xs text-error"
+          :disabled="isDisabled"
+          @click="removeBlock"
+        >
           <Trash2 class="size-4" />
         </button>
       </div>
@@ -63,9 +96,10 @@ const isLast = computed(() => props.index === props.totalBlocks - 1)
         <textarea
           v-model="block.text"
           class="textarea textarea-bordered w-full"
+          :disabled="isDisabled"
           rows="4"
           placeholder="Write the content for this block..."
-          @input="emit('dirty')"
+          @input="markDirty"
         />
       </div>
       <div v-else class="space-y-2">
@@ -74,8 +108,9 @@ const isLast = computed(() => props.index === props.totalBlocks - 1)
           v-model="block.image"
           type="text"
           class="input input-bordered w-full"
+          :disabled="isDisabled"
           placeholder="https://example.com/image.png"
-          @input="emit('dirty')"
+          @input="markDirty"
         />
       </div>
       <div class="space-y-2">
@@ -84,8 +119,9 @@ const isLast = computed(() => props.index === props.totalBlocks - 1)
           v-model="block.caption"
           type="text"
           class="input input-bordered w-full"
+          :disabled="isDisabled"
           placeholder="Optional caption"
-          @input="emit('dirty')"
+          @input="markDirty"
         />
       </div>
     </div>

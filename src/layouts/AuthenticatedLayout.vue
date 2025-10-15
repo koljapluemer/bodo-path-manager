@@ -6,12 +6,8 @@ import { useAuthStore } from '../stores'
 const router = useRouter()
 const auth = useAuthStore()
 
-if (!auth.ready) {
-  auth.init()
-}
-
-function handleLogout() {
-  auth.logout()
+async function handleLogout() {
+  await auth.logout()
   router.replace({ name: 'login' })
 }
 </script>
@@ -25,10 +21,21 @@ function handleLogout() {
         </div>
         <div class="flex items-center gap-3">
           <div class="text-sm text-base-content/80">
-            <p class="font-medium">{{ auth.displayName }}</p>
-            <p v-if="auth.profile?.email" class="text-xs">{{ auth.profile.email }}</p>
+            <p class="font-medium">
+              {{ auth.displayName }}
+            </p>
+            <p
+              v-if="auth.user?.email"
+              class="text-xs"
+            >
+              {{ auth.user.email }}
+            </p>
           </div>
-          <button class="btn btn-ghost btn-sm" type="button" @click="handleLogout">
+          <button
+            class="btn btn-ghost btn-sm"
+            type="button"
+            @click="handleLogout"
+          >
             <LogOut class="size-4" />
             Logout
           </button>

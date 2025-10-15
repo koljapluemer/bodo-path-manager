@@ -12,11 +12,11 @@ app.use(pinia)
 app.use(router)
 
 const auth = useAuthStore()
-auth.init()
+const restoration = auth.restoreSession().catch(() => {})
 
-router.beforeEach((to) => {
-  if (!auth.ready) {
-    auth.init()
+router.beforeEach(async (to) => {
+  if (auth.isRestoring) {
+    await auth.restoreSession()
   }
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return {
@@ -30,4 +30,6 @@ router.beforeEach((to) => {
   return true
 })
 
-app.mount('#app')
+restoration.finally(() => {
+  app.mount('#app')
+})

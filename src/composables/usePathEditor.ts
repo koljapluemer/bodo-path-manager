@@ -1,4 +1,5 @@
 import { reactive, ref } from 'vue'
+import type { Ref } from 'vue'
 import type {
   EditorLearningPath,
   EditorLearningPathStep,
@@ -46,13 +47,30 @@ function createDefaultStep(index: number): EditorLearningPathStep {
   }
 }
 
-export function usePathEditor(initial: EditorLearningPath) {
+export interface PathEditorHandle {
+  draft: EditorLearningPath
+  dirty: Ref<boolean>
+  updateBasics: (
+    patch: Partial<Pick<EditorLearningPath, 'title' | 'description' | 'isPublic'>>
+  ) => void
+  addStep: () => void
+  removeStep: (stepId: string) => void
+  moveStep: (stepId: string, direction: 'up' | 'down') => void
+  toggleStep: (stepId: string) => void
+  addBlock: (stepId: string, type: 'text' | 'image') => void
+  removeBlock: (stepId: string, blockId: string) => void
+  moveBlock: (stepId: string, blockId: string, direction: 'up' | 'down') => void
+  changeBlockType: (stepId: string, blockId: string, type: 'text' | 'image') => void
+  markDirty: () => void
+  reset: (path: EditorLearningPath) => void
+}
+
+export function usePathEditor(initial: EditorLearningPath): PathEditorHandle {
   const draft = reactive(clonePath(initial)) as EditorLearningPath
   const dirty = ref(false)
 
   function markDirty() {
     dirty.value = true
-    draft.pendingSync = true
     draft.updatedAt = new Date().toISOString()
   }
 
@@ -81,9 +99,13 @@ export function usePathEditor(initial: EditorLearningPath) {
     if (index === -1) return
     const swapWith = direction === 'up' ? index - 1 : index + 1
     if (swapWith < 0 || swapWith >= draft.steps.length) return
-    const temp = draft.steps[swapWith]
-    draft.steps[swapWith] = draft.steps[index]
-    draft.steps[index] = temp
+    const current = draft.steps[index]
+    const neighbour = draft.steps[swapWith]
+    if (!current || !neighbour) {
+      return
+    }
+    draft.steps[index] = neighbour
+    draft.steps[swapWith] = current
     ensureOrdering(draft)
     markDirty()
   }
@@ -124,9 +146,13 @@ export function usePathEditor(initial: EditorLearningPath) {
     if (index === -1) return
     const swapWith = direction === 'up' ? index - 1 : index + 1
     if (swapWith < 0 || swapWith >= step.blocks.length) return
-    const temp = step.blocks[swapWith]
-    step.blocks[swapWith] = step.blocks[index]
-    step.blocks[index] = temp
+    const current = step.blocks[index]
+    const neighbour = step.blocks[swapWith]
+    if (!current || !neighbour) {
+      return
+    }
+    step.blocks[index] = neighbour
+    step.blocks[swapWith] = current
     step.blocks.forEach((block, idx) => {
       block.order = idx + 1
     })
@@ -158,12 +184,11 @@ export function usePathEditor(initial: EditorLearningPath) {
     draft.description = next.description
     draft.isPublic = next.isPublic
     draft.steps.splice(0, draft.steps.length, ...next.steps)
-    draft.pendingSync = next.pendingSync
     draft.updatedAt = next.updatedAt
     dirty.value = false
   }
 
-  return {
+  const handle: PathEditorHandle = {
     draft,
     dirty,
     updateBasics,
@@ -178,4 +203,6 @@ export function usePathEditor(initial: EditorLearningPath) {
     markDirty,
     reset
   }
+
+  return handle
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Loader2,
@@ -9,28 +9,53 @@ import {
   Trash2
 } from 'lucide-vue-next'
 import AuthenticatedLayout from '../layouts/AuthenticatedLayout.vue'
-import { usePathsStore } from '../stores'
+import { useAuthStore, usePathsStore } from '../stores'
 
 const router = useRouter()
 const pathsStore = usePathsStore()
+const authStore = useAuthStore()
 
 const paths = computed(() => pathsStore.sortedPaths)
 const loading = computed(() => pathsStore.loading)
 const syncing = computed(() => pathsStore.syncing)
+const canCreate = computed(() => authStore.canCreatePaths)
+const canEdit = computed(() => authStore.canEditPaths)
 
 const formatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeStyle: 'short'
 })
 
-onMounted(async () => {
-  await pathsStore.load()
-  await pathsStore.sync()
-})
+let bootstrapped = false
+
+watch(
+  () => authStore.profileId,
+  async (value) => {
+    if (!value) {
+      return
+    }
+    if (!bootstrapped) {
+      bootstrapped = true
+      await pathsStore.load()
+      await pathsStore.sync()
+      return
+    }
+    await pathsStore.load()
+  },
+  { immediate: true }
+)
 
 async function handleCreate() {
-  const id = await pathsStore.createNewPath()
-  router.push({ name: 'path-editor', params: { id } })
+  if (!canCreate.value) {
+    window.alert('You do not have permission to create learning paths.')
+    return
+  }
+  try {
+    const id = await pathsStore.createNewPath()
+    router.push({ name: 'path-editor', params: { id } })
+  } catch (error) {
+    console.error('Unable to create path', error)
+  }
 }
 
 function handleOpen(id: string) {
@@ -40,7 +65,12 @@ function handleOpen(id: string) {
 async function handleDelete(id: string) {
   const confirmed = window.confirm('Delete this learning path?')
   if (!confirmed) return
-  await pathsStore.remove(id)
+  try {
+    await pathsStore.remove(id)
+  } catch (error) {
+    console.error('Unable to delete path', error)
+    window.alert('Unable to delete this path right now.')
+  }
 }
 
 async function handleSync() {
@@ -69,11 +99,19 @@ async function handleSync() {
             <RefreshCw v-else class="size-4" />
             <span>{{ syncing ? 'Syncing...' : 'Sync' }}</span>
           </button>
-          <button type="button" class="btn btn-primary" @click="handleCreate">
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="!canCreate"
+            @click="handleCreate"
+          >
             <Plus class="size-5" />
             <span>New Path</span>
           </button>
         </div>
+        <p v-if="!canCreate" class="text-sm text-base-content/60">
+          You have read-only access. Ask an admin to enable path creation.
+        </p>
       </header>
 
       <div v-if="pathsStore.error" class="alert alert-error">
@@ -97,7 +135,12 @@ async function handleSync() {
           <p class="text-base-content/70">
             Start by creating a new learning path. You can always edit or expand it later.
           </p>
-          <button type="button" class="btn btn-primary" @click="handleCreate">
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="!canCreate"
+            @click="handleCreate"
+          >
             <Plus class="size-5" />
             Create your first path
           </button>
@@ -118,12 +161,7 @@ async function handleSync() {
                   {{ path.description || 'No description yet. Click edit to add one.' }}
                 </p>
               </div>
-              <span
-                class="badge badge-sm"
-                :class="path.pendingSync ? 'badge-warning' : 'badge-outline'"
-              >
-                {{ path.pendingSync ? 'Pending sync' : 'Synced' }}
-              </span>
+              <span class="badge badge-outline badge-sm">Synced</span>
             </div>
 
             <div class="flex items-center justify-between text-xs text-base-content/60">
@@ -139,6 +177,7 @@ async function handleSync() {
               <button
                 type="button"
                 class="btn btn-ghost btn-sm text-error"
+                :disabled="!canEdit"
                 @click="handleDelete(path.id)"
               >
                 <Trash2 class="size-4" />
